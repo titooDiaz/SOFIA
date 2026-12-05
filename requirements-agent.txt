@@ -1,3 +1,10 @@
-ollama
+Flask>=3.0
+python-dotenv>=1.0
+google-genai>=1.0
+PyQt5>=5.15
+pynput>=1.7
 pyautogui>=0.9.54
 Pillow>=10.0
+faster-whisper>=1.0
+sounddevice>=0.4
+numpy>=1.26

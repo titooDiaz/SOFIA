@@ -1,0 +1,138 @@
+from __future__ import annotations
+
+import os
+import shlex
+import subprocess
+import time
+from pathlib import Path
+
+from .permissions import PermissionManager
+
+
+BLOCKED_TOKENS = {
+    "rm", "rmdir", "mkfs", "dd", "shutdown", "reboot", "poweroff",
+    "halt", "sudo", "su", "passwd", "chown", "chmod",
+}
+
+
+class ToolRegistry:
+    def __init__(self, permissions: PermissionManager):
+        self.permissions = permissions
+
+    def execute(self, tool: str, arguments: dict) -> dict:
+        if tool == "terminal":
+            return self._terminal(str(arguments.get("command", "")))
+        if tool == "open_application":
+            return self._open_application(str(arguments.get("application", "")))
+        if tool == "mouse_move":
+            return self._pyautogui_action("moveTo", arguments)
+        if tool == "mouse_click":
+            return self._pyautogui_action("click", arguments)
+        if tool == "keyboard_type":
+            return self._pyautogui_action("write", arguments)
+        if tool == "keyboard_hotkey":
+            return self._pyautogui_action("hotkey", arguments)
+        if tool == "wait":
+            seconds = min(max(float(arguments.get("seconds", 1)), 0), 10)
+            time.sleep(seconds)
+            return {"ok": True, "output": f"Esperado {seconds:g}s"}
+        if tool == "screenshot":
+            return self._screenshot()
+        if tool == "none":
+            return {"ok": True, "output": "No requiere herramienta."}
+        return {"ok": False, "output": f"Herramienta desconocida: {tool}"}
+
+    def _terminal(self, command: str) -> dict:
+        allowed, reason = self.permissions.check(
+            "command_execution", f"Ejecutar comando: {command}",
+            "SOFIA necesita ejecutar una acción en la terminal.",
+        )
+        if not allowed:
+            return {"ok": False, "output": reason, "authorization_required": reason == "authorization_required"}
+
+        try:
+            argv = shlex.split(command)
+        except ValueError as exc:
+            return {"ok": False, "output": str(exc)}
+        if not argv:
+            return {"ok": False, "output": "Comando vacío"}
+        if any(token in BLOCKED_TOKENS for token in (part.lower().rstrip(";") for part in argv)):
+            return {"ok": False, "output": "Comando bloqueado por seguridad"}
+
+        try:
+            completed = subprocess.run(
+                argv,
+                cwd=Path.home(),
+                capture_output=True,
+                text=True,
+                timeout=30,
+                shell=False,
+            )
+            return {
+                "ok": completed.returncode == 0,
+                "output": completed.stdout.strip() or completed.stderr.strip(),
+                "exit_code": completed.returncode,
+            }
+        except subprocess.TimeoutExpired:
+            return {"ok": False, "output": "El comando excedió 30 segundos"}
+
+    def _open_application(self, application: str) -> dict:
+        if not application or any(char in application for char in ";&|`$<>"):
+            return {"ok": False, "output": "Nombre de aplicación inválido"}
+        allowed, reason = self.permissions.check(
+            "command_execution", f"Abrir aplicación: {application}",
+            "SOFIA necesita abrir una aplicación.",
+        )
+        if not allowed:
+            return {"ok": False, "output": reason, "authorization_required": reason == "authorization_required"}
+        try:
+            subprocess.Popen([application], cwd=str(Path.home()), start_new_session=True)
+            return {"ok": True, "output": f"Aplicación iniciada: {application}"}
+        except (FileNotFoundError, OSError) as exc:
+            return {"ok": False, "output": str(exc)}
+
+    def _pyautogui_action(self, action: str, arguments: dict) -> dict:
+        allowed, reason = self.permissions.check(
+            "screen_capture",
+            f"Controlar escritorio con: {action}",
+            "SOFIA necesita controlar el escritorio.",
+        )
+        if not allowed:
+            return {"ok": False, "output": reason, "authorization_required": reason == "authorization_required"}
+        try:
+            import pyautogui
+        except ImportError:
+            return {"ok": False, "output": "pyautogui no está instalado"}
+
+        try:
+            if action == "moveTo":
+                pyautogui.moveTo(int(arguments["x"]), int(arguments["y"]), duration=0.15)
+            elif action == "click":
+                pyautogui.click(int(arguments["x"]), int(arguments["y"]), button=str(arguments.get("button", "left")))
+            elif action == "write":
+                text = str(arguments.get("text", ""))[:500]
+                pyautogui.write(text, interval=0.02)
+            elif action == "hotkey":
+                keys = str(arguments.get("keys", "")).split("+")
+                if any(key.lower().strip() in {"delete", "poweroff", "reboot"} for key in keys):
+                    return {"ok": False, "output": "Combinación bloqueada"}
+                pyautogui.hotkey(*[key.strip() for key in keys])
+            return {"ok": True, "output": f"Acción ejecutada: {action}"}
+        except (KeyError, TypeError, ValueError) as exc:
+            return {"ok": False, "output": str(exc)}
+
+    def _screenshot(self) -> dict:
+        allowed, reason = self.permissions.check(
+            "screen_capture", "Capturar la pantalla",
+            "SOFIA necesita verificar visualmente el resultado.",
+        )
+        if not allowed:
+            return {"ok": False, "output": reason, "authorization_required": reason == "authorization_required"}
+        try:
+            import pyautogui
+            image = pyautogui.screenshot()
+            path = Path("/tmp") / f"sofia-screen-{os.getpid()}-{int(time.time())}.png"
+            image.save(path)
+            return {"ok": True, "output": str(path)}
+        except Exception as exc:
+            return {"ok": False, "output": str(exc)}

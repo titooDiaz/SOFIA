@@ -1,0 +1,1 @@
+"""SOFIA autonomous desktop assistant."""

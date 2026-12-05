@@ -1,164 +1,112 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
-    <meta charset="UTF-8">
-    <title>SOFIA</title>
-    <style>
-        body {
-            background: #111;
-            color: white;
-            font-family: Arial;
-            display: flex;
-            flex-direction: column;
-            justify-content: center;
-            align-items: center;
-            height: 100vh;
-            margin: 0;
-        }
-
-        #status { font-size: 20px; margin-bottom: 40px; }
-
-        #talkButton {
-            width: 180px;
-            height: 180px;
-            border-radius: 50%;
-            border: none;
-            background: #222;
-            color: white;
-            font-size: 20px;
-            cursor: pointer;
-        }
-
-        #talkButton.recording { background: #ff3b3b; transform: scale(1.1); }
-
-        .options-container {
-            margin-top: 40px;
-            display: flex;
-            align-items: center;
-            gap: 10px;
-            background: #222;
-            padding: 15px 25px;
-            border-radius: 25px;
-            font-size: 16px;
-        }
-
-        .options-container input[type="checkbox"] {
-            width: 20px;
-            height: 20px;
-            cursor: pointer;
-        }
-
-        #agentPanel { width: min(680px, 90vw); margin-top: 24px; padding: 18px; background: #222; border-radius: 16px; }
-        #goal { width: 100%; box-sizing: border-box; padding: 12px; background: #111; color: white; border: 1px solid #555; border-radius: 8px; }
-        #agentPanel button { margin-top: 10px; padding: 10px 16px; cursor: pointer; }
-        #stopAgent { background: #8b2020; color: white; border: 0; border-radius: 6px; }
-    </style>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SOFIA</title>
+  <style>
+    :root { color-scheme: dark; --panel:#17191f; --line:#30333d; --accent:#758cff; }
+    * { box-sizing:border-box; }
+    body { margin:0; min-height:100vh; background:#0d0e12; color:#f4f5f7; font:14px/1.45 Inter,system-ui,sans-serif; }
+    .shell { display:grid; grid-template-columns:220px 1fr; min-height:100vh; }
+    aside { border-right:1px solid var(--line); padding:20px 14px; }
+    aside h1 { margin:0 0 24px; font-size:20px; }
+    nav button { display:block; width:100%; margin:4px 0; padding:10px 12px; border:0; border-radius:8px; background:transparent; color:#bbbfc8; text-align:left; }
+    nav button.active { background:#252936; color:white; }
+    main { padding:28px; max-width:980px; width:100%; }
+    .top { display:flex; justify-content:space-between; align-items:center; }
+    .status { color:#aeb3bf; }
+    #statusMessage { margin:8px 0 0; color:#aeb3bf; min-height:20px; }
+    .card { margin-top:18px; padding:18px; border:1px solid var(--line); border-radius:12px; background:var(--panel); }
+    textarea, select { width:100%; padding:12px; border:1px solid var(--line); border-radius:8px; background:#101116; color:white; }
+    textarea { min-height:96px; resize:vertical; }
+    .actions { display:flex; gap:8px; margin-top:10px; }
+    button.primary { border:0; border-radius:8px; padding:10px 16px; background:var(--accent); color:#101218; font-weight:700; }
+    button.secondary { border:1px solid var(--line); border-radius:8px; padding:9px 14px; background:#242730; color:white; }
+    #result { white-space:pre-wrap; color:#cfd3dc; }
+    .permission { display:grid; grid-template-columns:minmax(180px,1fr) 180px; gap:10px; align-items:center; margin:8px 0; }
+    .hidden { display:none; }
+  </style>
 </head>
 <body>
-    <div id="status">Hold to talk</div>
-    <button id="talkButton">RECORD!</button>
-    <div class="options-container">
-        <input type="checkbox" id="manipulateToggle">
-        <label for="manipulateToggle">Manipular el dispositivo</label>
-    </div>
-    <section id="agentPanel">
-        <strong>Agente local Ollama</strong>
-        <p>Control acotado: no ejecuta terminal, contraseñas, pagos, borrado ni ajustes del sistema.</p>
-        <textarea id="goal" rows="3" placeholder="Escribe la tarea que debe realizar..."></textarea>
-        <button id="runAgent">Ejecutar tarea</button>
-        <button id="stopAgent" type="button">Detener</button>
-        <div id="agentStatus"></div>
-    </section>
-
-<script>
-const button = document.getElementById("talkButton");
-const status = document.getElementById("status");
-const manipulateToggle = document.getElementById("manipulateToggle");
-const goal = document.getElementById("goal");
-const agentStatus = document.getElementById("agentStatus");
-let recorder;
-let chunks = [];
-
-document.getElementById("runAgent").addEventListener("click", async () => {
-    const text = goal.value.trim();
-    if (!text) return;
-    agentStatus.textContent = "Ejecutando...";
-    const response = await fetch("/agent/run", {
-        method: "POST",
-        headers: {"Content-Type": "application/json"},
-        body: JSON.stringify({goal: text})
+  <div class="shell">
+    <aside><h1>SOFIA</h1><nav>
+      <button class="active" data-view="task">Tarea</button>
+      <button data-view="permissions">Permisos</button>
+      <button data-view="history">Historial</button>
+      <button data-view="system">Sistema</button>
+    </nav></aside>
+    <main>
+      <div class="top"><strong id="viewTitle">Tarea</strong><span class="status" id="status">Conectando...</span></div>
+      <p id="statusMessage"></p>
+      <section id="taskView">
+        <div class="card">
+          <p>Mantén <kbd>ESPACIO</kbd> durante 3 segundos. Aparecerá el indicador; al completarse, SOFIA empezará a escuchar. También puedes escribir una tarea aquí.</p>
+          <textarea id="instruction" placeholder="Describe una tarea para realizar en Ubuntu..."></textarea>
+          <div class="actions"><button class="primary" id="run">Ejecutar</button><button class="secondary" id="stop">Detener</button></div>
+        </div>
+        <div class="card"><pre id="result">Sin tareas ejecutadas.</pre></div>
+      </section>
+      <section id="permissionsView" class="hidden"><div class="card" id="permissions"></div></section>
+      <section id="historyView" class="hidden"><div class="card" id="memory"></div></section>
+      <section id="systemView" class="hidden"><div class="card" id="system"></div></section>
+    </main>
+  </div>
+  <script>
+    const status=document.getElementById('status');
+    async function refreshStatus(){
+      try{
+        const data=await (await fetch('/api/status')).json();
+        const labels={ready:'Listo · mantén ESPACIO 3 s',listening:'Escuchando…',processing:'Procesando…',completed:'Completado',error:'Error',waiting_authorization:'Esperando autorización',inactive:'Inactivo'};
+        status.textContent=labels[data.status]||data.status||'Conectando…';
+        document.getElementById('statusMessage').textContent=data.message||'';
+        status.style.color=data.status==='error'?'#ff8e8e':'';
+      }catch(error){status.textContent='Servidor no disponible';}
+    }
+    refreshStatus();
+    setInterval(refreshStatus,800);
+    document.querySelectorAll('nav button').forEach(button=>{
+      button.onclick=()=>{
+        document.querySelectorAll('nav button').forEach(b=>b.classList.remove('active')); button.classList.add('active');
+        for(const name of ['task','permissions','history','system']) document.getElementById(name+'View').classList.add('hidden');
+        document.getElementById(button.dataset.view+'View').classList.remove('hidden');
+        document.getElementById('viewTitle').textContent=button.textContent;
+        if(button.dataset.view==='permissions') loadPermissions();
+        if(button.dataset.view==='history') loadMemory();
+        if(button.dataset.view==='system') loadSystem();
+      };
     });
-    const data = await response.json();
-    const completed = (data.objectives || []).filter(item => item.completed).length;
-    const total = (data.objectives || []).length;
-    agentStatus.textContent = data.error || data.message ||
-        `Estado: ${data.status} (${completed}/${total} objetivos verificados)`;
-});
-
-document.getElementById("stopAgent").addEventListener("click", async () => {
-    await fetch("/agent/stop", {method: "POST"});
-    agentStatus.textContent = "Deteniendo...";
-});
-
-async function startRecording() {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    recorder = new MediaRecorder(stream);
-    chunks = [];
-    recorder.ondataavailable = event => chunks.push(event.data);
-    recorder.onstop = sendAudio;
-    recorder.start();
-    button.classList.add("recording");
-    status.textContent = "Listening...";
-}
-
-function stopRecording() {
-    if (!recorder) return;
-    recorder.stop();
-    recorder.stream.getTracks().forEach(track => track.stop());
-    button.classList.remove("recording");
-    status.textContent = "SOFIA is thinking...";
-}
-
-async function sendAudio() {
-    const formData = new FormData();
-    formData.append("audio", new Blob(chunks, { type: "audio/webm" }), "input.webm");
-    formData.append("manipulate", manipulateToggle.checked);
-    const response = await fetch("/chat", { method: "POST", body: formData });
-
-    if (!response.ok) {
-        status.textContent = "Something went wrong.";
-        return;
-    }
-
-    if ((response.headers.get("content-type") || "").includes("application/json")) {
-        const data = await response.json();
-        status.textContent = "Action Executed: " + data.message;
-        return;
-    }
-
-    const audioURL = URL.createObjectURL(await response.blob());
-    const audio = new Audio(audioURL);
-    status.textContent = "SOFIA is speaking...";
-    audio.play();
-    audio.onended = () => {
-        status.textContent = "Hold to talk";
-        URL.revokeObjectURL(audioURL);
+    document.getElementById('run').onclick=async()=>{
+      const instruction=document.getElementById('instruction').value.trim(); if(!instruction)return;
+      status.textContent='Procesando instrucción'; document.getElementById('result').textContent='Planificando...';
+      const response=await fetch('/api/tasks',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({instruction})});
+      const data=await response.json(); status.textContent=data.status||'Error';
+      document.getElementById('result').textContent=JSON.stringify(data,null,2);
     };
-}
-
-button.addEventListener("mousedown", startRecording);
-button.addEventListener("mouseup", stopRecording);
-button.addEventListener("mouseleave", () => {
-    if (recorder && button.classList.contains("recording")) stopRecording();
-});
-button.addEventListener("touchstart", event => {
-    event.preventDefault();
-    startRecording();
-});
-button.addEventListener("touchend", event => {
-    event.preventDefault();
-    stopRecording();
-});
-</script>
+    document.getElementById('stop').onclick=async()=>{await fetch('/api/tasks/stop',{method:'POST'});status.textContent='Deteniendo';};
+    async function loadPermissions(){
+      const data=await (await fetch('/api/permissions')).json(); const root=document.getElementById('permissions'); root.innerHTML='';
+      data.categories.forEach(category=>{
+        const row=document.createElement('div'); row.className='permission';
+        const label=document.createElement('span'); label.textContent=category;
+        const select=document.createElement('select');
+        for(const mode of ['always','never','ask']){const option=document.createElement('option');option.value=mode;option.textContent=mode;option.selected=data.modes[category]===mode;select.appendChild(option);}
+        select.onchange=()=>fetch('/api/permissions/'+category,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode:select.value})});
+        row.append(label,select);root.appendChild(row);
+      });
+      data.pending.forEach(request=>{
+        const notice=document.createElement('div'); notice.className='card';
+        const title=document.createElement('strong');title.textContent=request.action;
+        const explanation=document.createElement('p');explanation.textContent=request.explanation;
+        const accept=document.createElement('button');accept.className='primary';accept.textContent='Aceptar';
+        const reject=document.createElement('button');reject.className='secondary';reject.textContent='Rechazar';
+        accept.onclick=()=>fetch('/api/permissions/request/'+request.id,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({approved:true})}).then(loadPermissions);
+        reject.onclick=()=>fetch('/api/permissions/request/'+request.id,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({approved:false})}).then(loadPermissions);
+        notice.append(title,explanation,accept,reject);root.appendChild(notice);
+      });
+    }
+    async function loadMemory(){document.getElementById('memory').textContent=JSON.stringify(await (await fetch('/api/memory')).json(),null,2);}
+    async function loadSystem(){const data=await (await fetch('/api/status')).json();document.getElementById('system').innerHTML='<p>Sesión: '+data.session_type+'</p><p>Escritorio: '+data.desktop+'</p><p>Gemini configurado: '+data.gemini_configured+'</p>'; }
+  </script>
 </body>
 </html>
