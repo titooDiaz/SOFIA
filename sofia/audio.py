@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import queue
+import threading
 import time
 
 import numpy as np
@@ -17,7 +18,8 @@ class MicrophoneListener:
         speech_timeout: float = 12.0,
         silence_seconds: float = 1.2,
         max_seconds: float = 20.0,
-    ) -> str:
+        cancel_event: threading.Event | None = None,
+    ) -> str | None:
         try:
             import sounddevice as sd
             from faster_whisper import WhisperModel
@@ -53,6 +55,8 @@ class MicrophoneListener:
 
         try:
             while time.monotonic() - audio_started < max_seconds:
+                if cancel_event and cancel_event.is_set():
+                    return None
                 try:
                     chunk = chunks.get(timeout=0.2)
                 except queue.Empty:
@@ -75,6 +79,8 @@ class MicrophoneListener:
             stream.stop()
             stream.close()
 
+        if cancel_event and cancel_event.is_set():
+            return None
         if not speech_detected or not samples:
             raise RuntimeError("No se detectó una instrucción hablada.")
         if self._model is None:
@@ -86,6 +92,8 @@ class MicrophoneListener:
             beam_size=3,
             condition_on_previous_text=False,
         )
+        if cancel_event and cancel_event.is_set():
+            return None
         text = " ".join(segment.text.strip() for segment in segments).strip()
         if not text:
             raise RuntimeError("No pude transcribir la instrucción.")

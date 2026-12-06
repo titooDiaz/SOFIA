@@ -11,12 +11,13 @@ class VoiceSynthesizer:
         text = " ".join(text.split()).strip()
         if not text:
             return None
+        text = " ".join(text.split()[:18])
         engine = shutil.which("espeak-ng") or shutil.which("espeak")
         if not engine:
             raise RuntimeError("Instala espeak-ng para habilitar la voz en Ubuntu.")
 
         result = subprocess.run(
-            [engine, "--stdin", "-v", "es", "-s", "175"],
+            [engine, "--stdin", "-v", "es+f3", "-s", "160", "-p", "65"],
             input=text,
             capture_output=True,
             text=True,

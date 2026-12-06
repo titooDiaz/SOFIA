@@ -18,6 +18,16 @@ env/bin/python main.py
 
 Open `http://127.0.0.1:3000`.
 
+The **Ajustes** menu lets you set how long to hold Space to activate SOFIA,
+and the number of recovery attempts per failed action. SOFIA gives a short
+spoken result instead of narrating individual steps. Press Space again to
+cancel the current listening session or stop further task steps.
+
+SOFIA verifies desktop actions using a combined capture of all monitors. The
+`screen_capture` permission must be authorized; the temporary capture is sent
+to the configured Gemini model for verification and deleted afterwards.
+Settings are stored in `~/.local/state/sofia/settings.json`.
+
 Install the Ubuntu speech engine if it is not already present:
 
 ```bash

@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-import os
 import shlex
 import subprocess
+import tempfile
 import time
 from pathlib import Path
 
@@ -23,7 +23,8 @@ class ToolRegistry:
         if tool == "terminal":
             return self._terminal(str(arguments.get("command", "")))
         if tool == "open_application":
-            return self._open_application(str(arguments.get("application", "")))
+            application = arguments.get("application") or arguments.get("app_name", "")
+            return self._open_application(str(application))
         if tool == "mouse_move":
             return self._pyautogui_action("moveTo", arguments)
         if tool == "mouse_click":
@@ -33,7 +34,10 @@ class ToolRegistry:
         if tool == "keyboard_hotkey":
             return self._pyautogui_action("hotkey", arguments)
         if tool == "wait":
-            seconds = min(max(float(arguments.get("seconds", 1)), 0), 10)
+            try:
+                seconds = min(max(float(arguments.get("seconds", 1)), 0), 10)
+            except (TypeError, ValueError) as exc:
+                return {"ok": False, "output": f"Duración de espera inválida: {exc}"}
             time.sleep(seconds)
             return {"ok": True, "output": f"Esperado {seconds:g}s"}
         if tool == "screenshot":
@@ -56,10 +60,24 @@ class ToolRegistry:
             return {"ok": False, "output": str(exc)}
         if not argv:
             return {"ok": False, "output": "Comando vacío"}
+        background = argv[-1] == "&"
+        if background:
+            argv = argv[:-1]
+            if not argv:
+                return {"ok": False, "output": "Comando vacío"}
         if any(token in BLOCKED_TOKENS for token in (part.lower().rstrip(";") for part in argv)):
             return {"ok": False, "output": "Comando bloqueado por seguridad"}
 
         try:
+            if background:
+                subprocess.Popen(
+                    argv,
+                    cwd=Path.home(),
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    start_new_session=True,
+                )
+                return {"ok": True, "output": f"Comando iniciado en segundo plano: {argv[0]}"}
             completed = subprocess.run(
                 argv,
                 cwd=Path.home(),
@@ -75,6 +93,8 @@ class ToolRegistry:
             }
         except subprocess.TimeoutExpired:
             return {"ok": False, "output": "El comando excedió 30 segundos"}
+        except OSError as exc:
+            return {"ok": False, "output": str(exc)}
 
     def _open_application(self, application: str) -> dict:
         if not application or any(char in application for char in ";&|`$<>"):
@@ -128,11 +148,24 @@ class ToolRegistry:
         )
         if not allowed:
             return {"ok": False, "output": reason, "authorization_required": reason == "authorization_required"}
+        path: Path | None = None
         try:
-            import pyautogui
-            image = pyautogui.screenshot()
-            path = Path("/tmp") / f"sofia-screen-{os.getpid()}-{int(time.time())}.png"
+            from PIL import ImageGrab
+
+            image = ImageGrab.grab(all_screens=True)
+            with tempfile.NamedTemporaryFile(
+                prefix="sofia-screen-",
+                suffix=".png",
+                dir="/tmp",
+                delete=False,
+            ) as capture:
+                path = Path(capture.name)
             image.save(path)
             return {"ok": True, "output": str(path)}
         except Exception as exc:
+            if path:
+                try:
+                    path.unlink(missing_ok=True)
+                except OSError as cleanup_error:
+                    return {"ok": False, "output": f"{exc}; no se pudo borrar la captura: {cleanup_error}"}
             return {"ok": False, "output": str(exc)}

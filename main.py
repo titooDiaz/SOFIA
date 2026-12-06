@@ -1,6 +1,5 @@
 import os
 import threading
-import time
 
 from PyQt5.QtWidgets import QApplication
 
@@ -24,45 +23,83 @@ if __name__ == "__main__":
     executor = components["executor"]
     memory = components["memory"]
     voice = components["voice"]
+    user_settings = components["settings"]
     microphone = MicrophoneListener()
+    session_lock = threading.Lock()
+    current_session = {"cancel_event": None}
 
     def update_status(status: str, message: str = "") -> None:
         runtime.update({"status": status, "message": message})
 
     def activated() -> None:
-        overlay.show_active("Escuchando...")
-        update_status("listening", "Escuchando...")
-        threading.Thread(target=listen_and_execute, daemon=True).start()
+        cancel_event = threading.Event()
+        with session_lock:
+            previous = current_session["cancel_event"]
+            if previous:
+                previous.set()
+            current_session["cancel_event"] = cancel_event
+        overlay.show_active("Escuchando")
+        update_status("listening", "Escuchando")
+        threading.Thread(
+            target=listen_and_execute,
+            args=(cancel_event,),
+            daemon=True,
+        ).start()
 
-    def listen_and_execute() -> None:
+    def deactivated() -> None:
+        with session_lock:
+            cancel_event = current_session["cancel_event"]
+            current_session["cancel_event"] = None
+        if cancel_event:
+            cancel_event.set()
+        executor.stop()
+        overlay.hide()
+        update_status("ready", "SOFIA está desactivada.")
+
+    def listen_and_execute(cancel_event: threading.Event) -> None:
         try:
-            instruction = microphone.listen_and_transcribe()
-            update_status("processing", f"Instrucción: {instruction}")
-            overlay.set_message("Procesando...")
+            instruction = microphone.listen_and_transcribe(cancel_event=cancel_event)
+            if not instruction or cancel_event.is_set():
+                return
+            update_status("processing", "Trabajando")
+            overlay.set_message("Trabajando")
             memory.add("user", instruction)
-            result = executor.run(instruction)
+            result = executor.run(instruction, cancel_event=cancel_event)
+            if cancel_event.is_set() or result.get("status") == "stopped":
+                return
             message = str(result.get("message", ""))
             if message:
                 memory.add("assistant", message)
                 voice.speak(message)
             update_status(str(result.get("status", "completed")), message)
             overlay.set_message(message or "Listo")
-            time.sleep(2.5)
+            cancel_event.wait(2.5)
         except Exception as exc:
-            update_status("error", str(exc))
-            overlay.set_message("Error: " + str(exc)[:65])
-            time.sleep(4)
+            if cancel_event.is_set():
+                return
+            message = "No pude completar la tarea; ocurrió un error."
+            update_status("error", message)
+            overlay.set_message(message)
+            voice.speak(message)
+            cancel_event.wait(2.5)
         finally:
-            overlay.hide()
+            if not cancel_event.is_set():
+                overlay.hide()
 
     activation = SpaceActivation(
-        SETTINGS.activation_seconds,
+        user_settings.get()["activation_seconds"],
         activated,
         overlay.show_progress,
         lambda message: update_status("error", message),
+        deactivated,
     )
+    components["activation"] = activation
+    components["deactivate"] = activation.deactivate
     overlay.start()
-    runtime.update({"status": "ready", "message": "Mantén ESPACIO durante 3 segundos para activar."})
+    runtime.update({
+        "status": "ready",
+        "message": f"Mantén ESPACIO durante {activation.seconds:g} segundos para activar.",
+    })
     activation.start()
     server = threading.Thread(
         target=lambda: app.run(

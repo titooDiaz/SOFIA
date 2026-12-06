@@ -23,3 +23,25 @@ def test_releasing_before_threshold_cancels_activation():
 
     assert activated == []
     assert progress == []
+
+
+def test_pressing_space_again_deactivates():
+    deactivated = []
+    activation = SpaceActivation(1, lambda: None, on_deactivate=lambda: deactivated.append(True))
+    activation._activated = True
+
+    activation._handle_space_press()
+
+    assert deactivated == [True]
+    assert activation._activated is False
+    activation._handle_space_release()
+
+
+def test_programmatic_deactivation_clears_active_state():
+    deactivated = []
+    activation = SpaceActivation(1, lambda: None, on_deactivate=lambda: deactivated.append(True))
+    activation._activated = True
+
+    assert activation.deactivate() is True
+    assert activation._activated is False
+    assert deactivated == [True]

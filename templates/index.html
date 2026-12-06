@@ -5,27 +5,131 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>SOFIA</title>
   <style>
-    :root { color-scheme: dark; --panel:#17191f; --line:#30333d; --accent:#758cff; }
+    :root {
+      color-scheme: light;
+      --ink:#252537;
+      --muted:#77778c;
+      --line:rgba(95, 98, 137, .13);
+      --surface:rgba(255,255,255,.82);
+      --accent:#536dfe;
+      --lavender:#e9e4ff;
+    }
     * { box-sizing:border-box; }
-    body { margin:0; min-height:100vh; background:#0d0e12; color:#f4f5f7; font:14px/1.45 Inter,system-ui,sans-serif; }
-    .shell { display:grid; grid-template-columns:220px 1fr; min-height:100vh; }
-    aside { border-right:1px solid var(--line); padding:20px 14px; }
-    aside h1 { margin:0 0 24px; font-size:20px; }
-    nav button { display:block; width:100%; margin:4px 0; padding:10px 12px; border:0; border-radius:8px; background:transparent; color:#bbbfc8; text-align:left; }
-    nav button.active { background:#252936; color:white; }
-    main { padding:28px; max-width:980px; width:100%; }
-    .top { display:flex; justify-content:space-between; align-items:center; }
-    .status { color:#aeb3bf; }
-    #statusMessage { margin:8px 0 0; color:#aeb3bf; min-height:20px; }
-    .card { margin-top:18px; padding:18px; border:1px solid var(--line); border-radius:12px; background:var(--panel); }
-    textarea, select { width:100%; padding:12px; border:1px solid var(--line); border-radius:8px; background:#101116; color:white; }
-    textarea { min-height:96px; resize:vertical; }
-    .actions { display:flex; gap:8px; margin-top:10px; }
-    button.primary { border:0; border-radius:8px; padding:10px 16px; background:var(--accent); color:#101218; font-weight:700; }
-    button.secondary { border:1px solid var(--line); border-radius:8px; padding:9px 14px; background:#242730; color:white; }
-    #result { white-space:pre-wrap; color:#cfd3dc; }
-    .permission { display:grid; grid-template-columns:minmax(180px,1fr) 180px; gap:10px; align-items:center; margin:8px 0; }
+    body {
+      margin:0;
+      min-height:100vh;
+      color:var(--ink);
+      font:15px/1.5 Inter,ui-sans-serif,system-ui,sans-serif;
+      background:
+        radial-gradient(ellipse at 78% 2%, rgba(216,210,255,.76), transparent 34rem),
+        radial-gradient(ellipse at 15% 35%, rgba(213,230,255,.75), transparent 38rem),
+        #f7f7fb;
+    }
+    .shell { display:grid; grid-template-columns:250px minmax(0,1fr); min-height:100vh; }
+    aside {
+      padding:28px 18px;
+      border-right:1px solid var(--line);
+      background:rgba(250,250,255,.56);
+      backdrop-filter:blur(24px);
+    }
+    aside h1 { margin:0 0 30px 12px; font-size:23px; letter-spacing:-.7px; }
+    nav button {
+      display:block;
+      width:100%;
+      margin:6px 0;
+      padding:12px 16px;
+      border:1px solid transparent;
+      border-radius:18px;
+      background:transparent;
+      color:#65657b;
+      text-align:left;
+      font:inherit;
+      cursor:pointer;
+      transition:background .18s ease,border-color .18s ease,transform .18s ease;
+    }
+    nav button:hover { background:rgba(255,255,255,.72); transform:translateX(2px); }
+    nav button.active {
+      border-color:rgba(113,111,205,.12);
+      background:linear-gradient(110deg,rgba(218,231,255,.9),rgba(235,224,255,.9));
+      color:#30304d;
+      font-weight:650;
+    }
+    main { width:100%; max-width:1080px; padding:clamp(22px,5vw,58px); }
+    .top { display:flex; justify-content:space-between; align-items:center; gap:16px; }
+    #viewTitle { font-size:22px; letter-spacing:-.45px; }
+    .status {
+      padding:7px 14px;
+      border:1px solid var(--line);
+      border-radius:999px;
+      background:rgba(255,255,255,.7);
+      color:#5f6078;
+      font-size:13px;
+    }
+    #statusMessage { min-height:20px; margin:8px 0 0; color:var(--muted); }
+    .card {
+      margin-top:20px;
+      padding:clamp(20px,3vw,30px);
+      border:1px solid rgba(100,103,145,.13);
+      border-radius:28px;
+      background:var(--surface);
+      box-shadow:0 12px 38px rgba(63,65,112,.07),inset 0 1px rgba(255,255,255,.9);
+      backdrop-filter:blur(18px);
+    }
+    textarea, select, input {
+      width:100%;
+      padding:14px 17px;
+      border:1px solid rgba(99,101,142,.17);
+      border-radius:18px;
+      outline:none;
+      background:rgba(250,250,255,.88);
+      color:var(--ink);
+      font:inherit;
+      transition:border-color .18s ease,box-shadow .18s ease;
+    }
+    textarea:focus,select:focus,input:focus {
+      border-color:rgba(83,109,254,.48);
+      box-shadow:0 0 0 4px rgba(83,109,254,.09);
+    }
+    .card label { display:block; margin:14px 0 7px; color:#58586f; }
+    textarea { min-height:112px; resize:vertical; }
+    .actions { display:flex; flex-wrap:wrap; gap:10px; margin-top:14px; }
+    button.primary,button.secondary {
+      min-height:44px;
+      padding:10px 19px;
+      border-radius:999px;
+      font:inherit;
+      font-weight:650;
+      cursor:pointer;
+      transition:transform .16s ease,box-shadow .16s ease;
+    }
+    button.primary {
+      border:1px solid rgba(119,132,235,.16);
+      background:linear-gradient(110deg,#d9e7ff,#e9ddff);
+      color:#30304d;
+      box-shadow:0 5px 16px rgba(90,102,190,.12);
+    }
+    button.secondary { border:1px solid var(--line); background:rgba(255,255,255,.74); color:#55556d; }
+    button.primary:hover,button.secondary:hover { transform:translateY(-1px); box-shadow:0 7px 20px rgba(90,102,190,.15); }
+    #result { min-height:36px; margin:0; color:#34344b; font-size:20px; font-weight:550; white-space:pre-wrap; }
+    .permission { display:grid; grid-template-columns:minmax(180px,1fr) 180px; gap:12px; align-items:center; margin:10px 0; }
     .hidden { display:none; }
+    @media (max-width:720px) {
+      .shell { display:block; }
+      aside {
+        position:sticky;
+        z-index:2;
+        top:0;
+        padding:14px 16px 10px;
+        border-right:0;
+        border-bottom:1px solid var(--line);
+      }
+      aside h1 { margin:0 4px 10px; font-size:20px; }
+      nav { display:flex; gap:6px; overflow-x:auto; }
+      nav button { flex:0 0 auto; width:auto; margin:0; padding:9px 14px; white-space:nowrap; }
+      main { padding:22px 16px 40px; }
+      .permission { grid-template-columns:1fr; gap:5px; }
+      .permission select { margin-bottom:8px; }
+    }
   </style>
 </head>
 <body>
@@ -35,21 +139,32 @@
       <button data-view="permissions">Permisos</button>
       <button data-view="history">Historial</button>
       <button data-view="system">Sistema</button>
+      <button data-view="settings">Ajustes</button>
     </nav></aside>
     <main>
       <div class="top"><strong id="viewTitle">Tarea</strong><span class="status" id="status">Conectando...</span></div>
       <p id="statusMessage"></p>
       <section id="taskView">
         <div class="card">
-          <p>Mantén <kbd>ESPACIO</kbd> durante 3 segundos. Aparecerá el indicador; al completarse, SOFIA empezará a escuchar. También puedes escribir una tarea aquí.</p>
+          <p id="activationHelp">Mantén <kbd>ESPACIO</kbd> durante 3 segundos. Aparecerá el indicador; al completarse, SOFIA empezará a escuchar. También puedes escribir una tarea aquí.</p>
           <textarea id="instruction" placeholder="Describe una tarea para realizar en Ubuntu..."></textarea>
           <div class="actions"><button class="primary" id="run">Ejecutar</button><button class="secondary" id="stop">Detener</button></div>
         </div>
-        <div class="card"><pre id="result">Sin tareas ejecutadas.</pre></div>
+        <div class="card"><strong>Resultado</strong><pre id="result">Cuando termine, verás aquí solo el resultado.</pre></div>
       </section>
       <section id="permissionsView" class="hidden"><div class="card" id="permissions"></div></section>
       <section id="historyView" class="hidden"><div class="card" id="memory"></div></section>
       <section id="systemView" class="hidden"><div class="card" id="system"></div></section>
+      <section id="settingsView" class="hidden">
+        <div class="card">
+          <label for="activationSeconds">Mantener ESPACIO (segundos)</label>
+          <input id="activationSeconds" type="number" min="0.5" max="10" step="0.5">
+          <label for="retryLimit">Reintentos para corregir errores (0–10)</label>
+          <input id="retryLimit" type="number" min="0" max="10" step="1">
+          <div class="actions"><button class="primary" id="saveSettings">Guardar ajustes</button></div>
+          <p id="settingsMessage" role="status"></p>
+        </div>
+      </section>
     </main>
   </div>
   <script>
@@ -57,9 +172,10 @@
     async function refreshStatus(){
       try{
         const data=await (await fetch('/api/status')).json();
-        const labels={ready:'Listo · mantén ESPACIO 3 s',listening:'Escuchando…',processing:'Procesando…',completed:'Completado',error:'Error',waiting_authorization:'Esperando autorización',inactive:'Inactivo'};
-        status.textContent=labels[data.status]||data.status||'Conectando…';
+        const labels={listening:'Escuchando',processing:'Trabajando…',completed:'Listo',error:'Error',waiting_authorization:'Necesito permiso',waiting_user:'Requiere tu atención',inactive:'Inactivo'};
+        status.textContent=data.status==='ready'?`Listo · mantén ESPACIO ${data.activation_seconds||3} s`:labels[data.status]||data.status||'Conectando…';
         document.getElementById('statusMessage').textContent=data.message||'';
+        document.getElementById('activationHelp').innerHTML=`Mantén <kbd>ESPACIO</kbd> durante ${data.activation_seconds||3} segundos. Aparecerá el indicador; al completarse, SOFIA empezará a escuchar. También puedes escribir una tarea aquí.`;
         status.style.color=data.status==='error'?'#ff8e8e':'';
       }catch(error){status.textContent='Servidor no disponible';}
     }
@@ -68,20 +184,21 @@
     document.querySelectorAll('nav button').forEach(button=>{
       button.onclick=()=>{
         document.querySelectorAll('nav button').forEach(b=>b.classList.remove('active')); button.classList.add('active');
-        for(const name of ['task','permissions','history','system']) document.getElementById(name+'View').classList.add('hidden');
+        for(const name of ['task','permissions','history','system','settings']) document.getElementById(name+'View').classList.add('hidden');
         document.getElementById(button.dataset.view+'View').classList.remove('hidden');
         document.getElementById('viewTitle').textContent=button.textContent;
         if(button.dataset.view==='permissions') loadPermissions();
         if(button.dataset.view==='history') loadMemory();
         if(button.dataset.view==='system') loadSystem();
+        if(button.dataset.view==='settings') loadSettings();
       };
     });
     document.getElementById('run').onclick=async()=>{
       const instruction=document.getElementById('instruction').value.trim(); if(!instruction)return;
-      status.textContent='Procesando instrucción'; document.getElementById('result').textContent='Planificando...';
+      status.textContent='Trabajando…'; document.getElementById('result').textContent='Trabajando…';
       const response=await fetch('/api/tasks',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({instruction})});
       const data=await response.json(); status.textContent=data.status||'Error';
-      document.getElementById('result').textContent=JSON.stringify(data,null,2);
+      document.getElementById('result').textContent=data.message||'La tarea terminó.';
     };
     document.getElementById('stop').onclick=async()=>{await fetch('/api/tasks/stop',{method:'POST'});status.textContent='Deteniendo';};
     async function loadPermissions(){
@@ -107,6 +224,25 @@
     }
     async function loadMemory(){document.getElementById('memory').textContent=JSON.stringify(await (await fetch('/api/memory')).json(),null,2);}
     async function loadSystem(){const data=await (await fetch('/api/status')).json();document.getElementById('system').innerHTML='<p>Sesión: '+data.session_type+'</p><p>Escritorio: '+data.desktop+'</p><p>Gemini configurado: '+data.gemini_configured+'</p>'; }
+    async function loadSettings(){
+      const settings=await (await fetch('/api/settings')).json();
+      document.getElementById('activationSeconds').value=settings.activation_seconds;
+      document.getElementById('retryLimit').value=settings.retry_limit;
+      document.getElementById('settingsMessage').textContent='';
+    }
+    document.getElementById('saveSettings').onclick=async()=>{
+      const message=document.getElementById('settingsMessage');
+      try{
+        const response=await fetch('/api/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+          activation_seconds:Number(document.getElementById('activationSeconds').value),
+          retry_limit:Number(document.getElementById('retryLimit').value)
+        })});
+        const data=await response.json();
+        if(!response.ok)throw new Error(data.error||'No se pudieron guardar los ajustes.');
+        message.textContent='Ajustes guardados.';
+        refreshStatus();
+      }catch(error){message.textContent=error.message;}
+    };
   </script>
 </body>
 </html>
