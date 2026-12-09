@@ -33,6 +33,13 @@ class TaskExecutor:
         self.retry_limit = retry_limit
         self.on_progress = on_progress
         self._stop = False
+        self._objective = ""
+        self._plan: list[Any] = []
+        self._pending: list[Any] = []
+        self._completed_steps: list[dict[str, Any]] = []
+        self._failures: list[dict[str, Any]] = []
+        self._alternatives: list[dict[str, Any]] = []
+        self._last_action: dict[str, Any] | None = None
 
     def stop(self) -> None:
         self._stop = True
@@ -43,30 +50,51 @@ class TaskExecutor:
         cancel_event: threading.Event | None = None,
     ) -> dict[str, Any]:
         self._stop = False
+        self._objective = instruction
+        self._completed_steps = []
+        self._failures = []
+        self._alternatives = []
+        self._last_action = None
         started = time.monotonic()
         actions: list[dict[str, Any]] = []
-        try:
-            decision = self.provider.plan(instruction, {"previous_actions": actions})
-        except RuntimeError as exc:
-            result = {
-                "status": "error",
-                "message": self._failure_message(instruction),
-                "error": str(exc),
-                "actions": actions,
-            }
-            self.memory.save_task(result)
-            return result
+        planning_error = None
+        plan: list[Any] = []
+        for attempt in range(2):
+            try:
+                context: dict[str, Any] = {
+                    "previous_actions": actions,
+                    "planning_attempt": attempt + 1,
+                }
+                decision = self.provider.plan(instruction, context)
+                candidate = decision.get("plan", []) if isinstance(decision, dict) else []
+                if isinstance(candidate, dict):
+                    candidate = [candidate]
+                if isinstance(candidate, list):
+                    plan = [step for step in candidate if isinstance(step, dict)]
+                if plan:
+                    break
+            except RuntimeError as exc:
+                planning_error = str(exc)
 
-        plan = decision.get("plan", []) if isinstance(decision, dict) else []
-        if not isinstance(plan, list) or not plan:
-            result = {
-                "status": "error",
-                "message": "No pude planificar una acción verificable.",
-                "plan": [],
-                "actions": actions,
-            }
-            self.memory.save_task(result)
-            return result
+        if not plan:
+            target = self._opening_target(instruction)
+            if target:
+                plan = [{
+                    "description": f"Abrir {target}",
+                    "tool": "open_application",
+                    "arguments": {"application": target.lower()},
+                }]
+            else:
+                result = {
+                    "status": "error",
+                    "message": "No pude planificar una acción verificable.",
+                    "error": planning_error,
+                    "plan": [],
+                    "actions": actions,
+                }
+                self._save_task(result)
+                return result
+        self._plan = plan
         first_step = plan[0]
         if not isinstance(first_step, dict):
             result = {
@@ -75,7 +103,7 @@ class TaskExecutor:
                 "plan": plan,
                 "actions": actions,
             }
-            self.memory.save_task(result)
+            self._save_task(result)
             return result
 
         authorized, reason = self.permissions.check(
@@ -96,21 +124,23 @@ class TaskExecutor:
                 "plan": plan,
                 "actions": actions,
             }
-            self.memory.save_task(result)
+            self._save_task(result)
             return result
 
         pending = [first_step]
+        self._pending = pending
         retries = 0
         failures: list[dict[str, Any]] = []
         verified_actions: list[dict[str, Any]] = []
+        action_counts: dict[str, int] = {}
         while pending and len(actions) < self.max_steps:
             if self._stop or (cancel_event and cancel_event.is_set()):
                 result = {"status": "stopped", "message": "Tarea detenida.", "plan": plan, "actions": actions}
-                self.memory.save_task(result)
+                self._save_task(result)
                 return result
             if time.monotonic() - started > self.timeout_seconds:
                 result = {"status": "limit_reached", "message": "Se alcanzó el límite de tiempo.", "plan": plan, "actions": actions}
-                self.memory.save_task(result)
+                self._save_task(result)
                 return result
 
             step = pending.pop(0)
@@ -122,6 +152,8 @@ class TaskExecutor:
                 arguments = {}
             description = str(step.get("description", ""))
             self._report(f"Paso {len(actions) + 1}: {description or tool}.")
+            action_signature = f"{tool}:{repr(sorted(arguments.items()))}"
+            action_counts[action_signature] = action_counts.get(action_signature, 0) + 1
             result = self.tools.execute(tool, arguments)
             action_record = {
                 "step": len(actions) + 1,
@@ -129,10 +161,11 @@ class TaskExecutor:
                 "tool": tool,
                 "result": result,
             }
+            self._last_action = action_record
             actions.append(action_record)
             if self._stop or (cancel_event and cancel_event.is_set()):
                 stopped = {"status": "stopped", "message": "Tarea detenida.", "plan": plan, "actions": actions}
-                self.memory.save_task(stopped)
+                self._save_task(stopped)
                 return stopped
             if result.get("authorization_required"):
                 output = {
@@ -141,7 +174,7 @@ class TaskExecutor:
                     "plan": plan,
                     "actions": actions,
                 }
-                self.memory.save_task(output)
+                self._save_task(output)
                 return output
             if not result.get("ok") and str(result.get("output", "")).startswith("Denied by policy:"):
                 denied = {
@@ -150,7 +183,7 @@ class TaskExecutor:
                     "plan": plan,
                     "actions": actions,
                 }
-                self.memory.save_task(denied)
+                self._save_task(denied)
                 return denied
 
             if tool == "screenshot":
@@ -164,7 +197,7 @@ class TaskExecutor:
                     "plan": plan,
                     "actions": actions,
                 }
-                self.memory.save_task(result)
+                self._save_task(result)
                 return result
             screenshot_path = Path(str(capture.get("output", "")))
             if not capture.get("ok") or not screenshot_path.is_file():
@@ -175,7 +208,7 @@ class TaskExecutor:
                     "plan": plan,
                     "actions": actions,
                 }
-                self.memory.save_task(result)
+                self._save_task(result)
                 return result
 
             review = None
@@ -207,7 +240,7 @@ class TaskExecutor:
                     "plan": plan,
                     "actions": actions,
                 }
-                self.memory.save_task(failed)
+                self._save_task(failed)
                 return failed
             if verification_error or review is None:
                 failed = {
@@ -217,7 +250,7 @@ class TaskExecutor:
                     "plan": plan,
                     "actions": actions,
                 }
-                self.memory.save_task(failed)
+                self._save_task(failed)
                 return failed
 
             if tool == "screenshot":
@@ -235,10 +268,13 @@ class TaskExecutor:
                 "step_succeeded": review["step_succeeded"],
                 "goal_complete": review["goal_complete"],
             })
+            if review["step_succeeded"]:
+                self._completed_steps.append(action_record)
+            self._pending = pending
 
             if self._stop or (cancel_event and cancel_event.is_set()):
                 stopped = {"status": "stopped", "message": "Tarea detenida.", "plan": plan, "actions": actions}
-                self.memory.save_task(stopped)
+                self._save_task(stopped)
                 return stopped
 
             if review["goal_complete"]:
@@ -251,7 +287,7 @@ class TaskExecutor:
                     "plan": plan,
                     "actions": actions,
                 }
-                self.memory.save_task(completed)
+                self._save_task(completed)
                 return completed
 
             if review["blocked"]:
@@ -264,11 +300,25 @@ class TaskExecutor:
                     "plan": plan,
                     "actions": actions,
                 }
-                self.memory.save_task(blocked)
+                self._save_task(blocked)
                 return blocked
+
+            if action_counts[action_signature] >= 3 and not review["step_succeeded"]:
+                failures.append({"step": step, "error": "Acción repetida sin progreso."})
+                self._failures = failures
+                failed = {
+                    "status": "error",
+                    "message": "Detecté una acción repetida sin progreso; no continuaré en el mismo ciclo.",
+                    "failures": failures,
+                    "plan": plan,
+                    "actions": actions,
+                }
+                self._save_task(failed)
+                return failed
 
             if not review["step_succeeded"]:
                 failures.append({"step": step, "error": result.get("output")})
+                self._failures = failures
                 if retries >= self.retry_limit:
                     failed = {
                         "status": "error",
@@ -280,7 +330,7 @@ class TaskExecutor:
                         "plan": plan,
                         "actions": actions,
                     }
-                    self.memory.save_task(failed)
+                    self._save_task(failed)
                     return failed
                 retries += 1
             else:
@@ -288,6 +338,33 @@ class TaskExecutor:
 
             next_action = review.get("next_action")
             if not isinstance(next_action, dict):
+                if retries < self.retry_limit:
+                    try:
+                        replanned = self.provider.plan(
+                            instruction,
+                            {
+                                "previous_actions": verified_actions,
+                                "failed_step": step,
+                                "verification": review,
+                                "planning_attempt": 2,
+                            },
+                        )
+                        replacement = replanned.get("plan", []) if isinstance(replanned, dict) else []
+                        if isinstance(replacement, dict):
+                            replacement = [replacement]
+                        if isinstance(replacement, list):
+                            replacement = [item for item in replacement if isinstance(item, dict)]
+                        if replacement:
+                            retries += 1
+                            self._alternatives.append({
+                                "failed_step": step,
+                                "replacement": replacement,
+                            })
+                            pending = replacement
+                            self._pending = pending
+                            continue
+                    except RuntimeError:
+                        pass
                 failed = {
                     "status": "error",
                     "message": self._short_message(
@@ -298,9 +375,10 @@ class TaskExecutor:
                     "plan": plan,
                     "actions": actions,
                 }
-                self.memory.save_task(failed)
+                self._save_task(failed)
                 return failed
             pending = [next_action]
+            self._pending = pending
 
         if pending and len(actions) >= self.max_steps:
             self._report("Se alcanzó el límite de pasos antes de completar la tarea.")
@@ -311,7 +389,7 @@ class TaskExecutor:
                 "plan": plan,
                 "actions": actions,
             }
-            self.memory.save_task(failed)
+            self._save_task(failed)
             return failed
         if pending and time.monotonic() - started > self.timeout_seconds:
             failed = {
@@ -321,7 +399,7 @@ class TaskExecutor:
                 "plan": plan,
                 "actions": actions,
             }
-            self.memory.save_task(failed)
+            self._save_task(failed)
             return failed
         failed = {
             "status": "error",
@@ -330,8 +408,18 @@ class TaskExecutor:
             "plan": plan,
             "actions": actions,
         }
-        self.memory.save_task(failed)
+        self._save_task(failed)
         return failed
+
+    def _save_task(self, result: dict[str, Any]) -> None:
+        result.setdefault("objective", self._objective)
+        result.setdefault("plan", self._plan)
+        result.setdefault("pending", list(self._pending))
+        result.setdefault("completed", list(self._completed_steps))
+        result.setdefault("last_action", self._last_action)
+        result.setdefault("errors", list(self._failures))
+        result.setdefault("alternatives", list(self._alternatives))
+        self.memory.save_task(result)
 
     def _report(self, message: str) -> None:
         if self.on_progress:

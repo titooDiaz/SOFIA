@@ -127,7 +127,8 @@ def test_task_reports_unrecovered_failure_after_retry_limit(tmp_path: Path):
         "user_message": "",
         "next_action": None,
     }])
-    executor = TaskExecutor(provider, screen_permissions(tmp_path), FakeMemory(), retry_limit=0)
+    memory = FakeMemory()
+    executor = TaskExecutor(provider, screen_permissions(tmp_path), memory, retry_limit=0)
     tools = FakeTools(tmp_path)
     executor.tools = tools
 
@@ -137,6 +138,8 @@ def test_task_reports_unrecovered_failure_after_retry_limit(tmp_path: Path):
     assert result["message"] == "No pude abrir Firefox; ocurrió un error."
     assert len(result["failures"]) == 1
     assert tools.calls == ["open_application", "screenshot"]
+    assert memory.tasks[0]["objective"] == "Abre Firefox"
+    assert "completed" in memory.tasks[0]
 
 
 def test_cancellation_stops_before_next_action(tmp_path: Path):
@@ -194,4 +197,32 @@ def test_login_blocker_does_not_claim_task_success(tmp_path: Path):
 
     assert result["status"] == "waiting_user"
     assert result["message"].startswith("Chrome requiere iniciar sesión.")
+    assert tools.calls == ["open_application", "screenshot"]
+
+
+def test_empty_initial_plan_uses_safe_open_application_fallback(tmp_path: Path):
+    class EmptyProvider:
+        def plan(self, instruction, context):
+            return {"plan": [], "message": "", "final": False}
+
+        def verify_step(self, instruction, step, result, previous_actions, screenshot_path):
+            return {
+                "step_succeeded": True,
+                "goal_complete": True,
+                "blocked": False,
+                "user_message": "Listo.",
+                "next_action": None,
+            }
+
+    executor = TaskExecutor(
+        EmptyProvider(),
+        screen_permissions(tmp_path),
+        FakeMemory(),
+    )
+    tools = FakeTools(tmp_path)
+    executor.tools = tools
+
+    result = executor.run("Abre Firefox")
+
+    assert result["status"] == "completed"
     assert tools.calls == ["open_application", "screenshot"]

@@ -16,12 +16,14 @@ class SpaceActivation:
         on_progress: Callable[[float], None] | None = None,
         on_error: Callable[[str], None] | None = None,
         on_deactivate: Callable[[], None] | None = None,
+        on_manual_finalize: Callable[[], None] | None = None,
     ):
         self.seconds = seconds
         self.on_activate = on_activate
         self.on_progress = on_progress
         self.on_error = on_error
         self.on_deactivate = on_deactivate
+        self.on_manual_finalize = on_manual_finalize
         self._running = False
         self._thread: threading.Thread | None = None
         self._state_lock = threading.Lock()
@@ -56,6 +58,13 @@ class SpaceActivation:
         if self.on_deactivate:
             self.on_deactivate()
         return True
+
+    def reset(self) -> None:
+        """Clear activation after a capture finishes without firing stop callbacks."""
+        with self._state_lock:
+            self._activated = False
+            self._hold_state = None
+        self._report_progress(0.0)
 
     def _run(self) -> None:
         try:
@@ -117,7 +126,9 @@ class SpaceActivation:
 
         if deactivate:
             self._report_progress(0.0)
-            if self.on_deactivate:
+            if self.on_manual_finalize:
+                self.on_manual_finalize()
+            elif self.on_deactivate:
                 self.on_deactivate()
             return
 

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import shlex
+import shutil
 import subprocess
 import tempfile
 import time
@@ -42,6 +43,8 @@ class ToolRegistry:
             return {"ok": True, "output": f"Esperado {seconds:g}s"}
         if tool == "screenshot":
             return self._screenshot()
+        if tool == "inspect_environment":
+            return self._inspect_environment(arguments)
         if tool == "none":
             return {"ok": True, "output": "No requiere herramienta."}
         return {"ok": False, "output": f"Herramienta desconocida: {tool}"}
@@ -106,6 +109,16 @@ class ToolRegistry:
         if not allowed:
             return {"ok": False, "output": reason, "authorization_required": reason == "authorization_required"}
         try:
+            for cmdline in Path("/proc").glob("[0-9]*/cmdline"):
+                try:
+                    command = cmdline.read_bytes().replace(b"\x00", b" ").lower()
+                    if application.lower().encode() in command:
+                        return {"ok": True, "output": f"La aplicación ya está abierta: {application}"}
+                except (OSError, PermissionError):
+                    continue
+        except OSError:
+            pass
+        try:
             subprocess.Popen([application], cwd=str(Path.home()), start_new_session=True)
             return {"ok": True, "output": f"Aplicación iniciada: {application}"}
         except (FileNotFoundError, OSError) as exc:
@@ -140,6 +153,43 @@ class ToolRegistry:
             return {"ok": True, "output": f"Acción ejecutada: {action}"}
         except (KeyError, TypeError, ValueError) as exc:
             return {"ok": False, "output": str(exc)}
+
+    def _inspect_environment(self, arguments: dict) -> dict:
+        allowed, reason = self.permissions.check(
+            "screen_capture",
+            "Inspeccionar el estado visible y local del computador",
+            "SOFIA necesita observar ventanas y archivos antes de actuar.",
+        )
+        if not allowed:
+            return {"ok": False, "output": reason, "authorization_required": reason == "authorization_required"}
+        path_value = str(arguments.get("path", Path.home()))
+        path = Path(path_value).expanduser()
+        try:
+            entries = sorted(
+                entry.name for entry in path.iterdir()
+            ) if path.is_dir() else []
+        except OSError as exc:
+            entries = []
+            path_error = str(exc)
+        else:
+            path_error = ""
+        executables = {}
+        for name in arguments.get("applications", []) if isinstance(arguments.get("applications"), list) else []:
+            if isinstance(name, str):
+                executables[name] = shutil.which(name)
+        return {
+            "ok": True,
+            "output": {
+                "home": str(Path.home()),
+                "cwd": str(Path.cwd()),
+                "path": str(path),
+                "path_exists": path.exists(),
+                "path_is_dir": path.is_dir(),
+                "entries": entries[:200],
+                "executables": executables,
+                "error": path_error,
+            },
+        }
 
     def _screenshot(self) -> dict:
         allowed, reason = self.permissions.check(

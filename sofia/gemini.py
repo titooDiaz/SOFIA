@@ -13,6 +13,51 @@ class GeminiProvider:
         self.api_key = api_key or SETTINGS.gemini_api_key
         self.model = model or SETTINGS.gemini_model
 
+    def _model_candidates(self) -> list[str]:
+        candidates = [
+            self.model,
+            "gemini-3.5-flash-lite",
+            "gemini-2.5-flash",
+            "gemini-2.0-flash",
+            "gemini-flash-latest",
+        ]
+        return list(dict.fromkeys(candidate for candidate in candidates if candidate))
+
+    @staticmethod
+    def _extract_json(text: str) -> Any:
+        cleaned = text.strip()
+        if cleaned.startswith("```"):
+            lines = cleaned.splitlines()
+            if lines and lines[0].startswith("```"):
+                lines = lines[1:]
+            if lines and lines[-1].strip() == "```":
+                lines = lines[:-1]
+            cleaned = "\n".join(lines).strip()
+        try:
+            return json.loads(cleaned)
+        except json.JSONDecodeError:
+            start = cleaned.find("{")
+            end = cleaned.rfind("}")
+            if start >= 0 and end > start:
+                return json.loads(cleaned[start:end + 1])
+            raise
+
+    def _generate(self, client: Any, contents: Any, types: Any) -> Any:
+        last_error: Exception | None = None
+        for model in self._model_candidates():
+            try:
+                return client.models.generate_content(
+                    model=model,
+                    contents=contents,
+                    config=types.GenerateContentConfig(
+                        response_mime_type="application/json",
+                        temperature=0,
+                    ),
+                )
+            except Exception as exc:
+                last_error = exc
+        raise RuntimeError(f"Gemini no pudo procesar la solicitud: {last_error}")
+
     def plan(self, instruction: str, context: dict[str, Any]) -> dict[str, Any]:
         if not self.api_key:
             raise RuntimeError("GEMINI_API_KEY no está configurada.")
@@ -29,7 +74,9 @@ class GeminiProvider:
             "Devuelve JSON únicamente con claves: plan, message, final. "
             "El plan debe contener como máximo un siguiente paso con id, description, tool, arguments. "
             "Herramientas disponibles: terminal, open_application, mouse_move, mouse_click, "
-            "keyboard_type, keyboard_hotkey, screenshot, wait, none. "
+            "keyboard_type, keyboard_hotkey, inspect_environment, screenshot, wait, none. "
+            "Antes de actuar, observa el estado real del sistema y reutiliza ventanas o aplicaciones abiertas. "
+            "No repitas acciones que ya tengan éxito comprobado. "
             "No uses herramientas peligrosas. No supongas que una tarea terminó; cada paso será "
             "verificado visualmente antes de decidir el siguiente. No uses aplicaciones ajenas al objetivo, "
             "no solicites ni escribas contraseñas; si aparece un inicio de sesión, detente y avisa al usuario.\n"
@@ -41,20 +88,38 @@ class GeminiProvider:
             )
             + f"Instrucción: {instruction}\nContexto: {json.dumps(context, ensure_ascii=False)}"
         )
-        response = client.models.generate_content(
-            model=self.model,
-            contents=prompt,
-            config=types.GenerateContentConfig(
-                response_mime_type="application/json",
-                temperature=0,
-            ),
-        )
+        response = self._generate(client, prompt, types)
         try:
-            parsed = json.loads(response.text)
-        except json.JSONDecodeError as exc:
+            parsed = self._extract_json(response.text)
+        except (json.JSONDecodeError, AttributeError, TypeError) as exc:
             raise RuntimeError("Gemini no devolvió JSON válido.") from exc
         if not isinstance(parsed, dict):
             raise RuntimeError("Gemini devolvió una respuesta inválida.")
+        plan = parsed.get("plan")
+        if isinstance(plan, dict):
+            plan = [plan]
+        elif isinstance(plan, str):
+            plan = [plan] if plan.strip() else []
+        if isinstance(plan, list):
+            normalized = []
+            for step in plan:
+                if isinstance(step, str):
+                    step = {"description": step, "tool": "none", "arguments": {}}
+                if not isinstance(step, dict):
+                    continue
+                tool = step.get("tool")
+                arguments = step.get("arguments")
+                if not isinstance(tool, str) or not tool:
+                    continue
+                if not isinstance(arguments, dict):
+                    arguments = {}
+                normalized.append({
+                    "description": str(step.get("description", tool)),
+                    "tool": tool,
+                    "arguments": arguments,
+                    "id": step.get("id"),
+                })
+            parsed["plan"] = normalized
         return parsed
 
     def verify_step(
@@ -104,22 +169,19 @@ class GeminiProvider:
         )
         client = genai.Client(api_key=self.api_key)
         try:
-            response = client.models.generate_content(
-                model=self.model,
-                contents=[
+            response = self._generate(
+                client,
+                [
                     prompt,
                     types.Part.from_bytes(data=image_buffer.getvalue(), mime_type="image/jpeg"),
                 ],
-                config=types.GenerateContentConfig(
-                    response_mime_type="application/json",
-                    temperature=0,
-                ),
+                types,
             )
         except Exception as exc:
             raise RuntimeError(f"Gemini no pudo verificar la pantalla: {exc}") from exc
         try:
-            review = json.loads(response.text)
-        except (json.JSONDecodeError, TypeError) as exc:
+            review = self._extract_json(response.text)
+        except (json.JSONDecodeError, AttributeError, TypeError) as exc:
             raise RuntimeError("Gemini no pudo verificar visualmente el paso.") from exc
         if not isinstance(review, dict) or any(
             not isinstance(review.get(key), bool)

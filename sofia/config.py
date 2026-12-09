@@ -18,6 +18,7 @@ class Settings:
     gemini_model: str = field(default_factory=lambda: os.getenv("GEMINI_MODEL", "gemini-2.5-flash"))
     ollama_model: str = field(default_factory=lambda: os.getenv("OLLAMA_MODEL", "qwen3:1.7b"))
     activation_seconds: float = field(default_factory=lambda: float(os.getenv("ACTIVATION_SECONDS", "3")))
+    silence_seconds: float = field(default_factory=lambda: float(os.getenv("SILENCE_SECONDS", "1")))
     max_steps: int = field(default_factory=lambda: int(os.getenv("MAX_TASK_STEPS", "60")))
     task_timeout_seconds: int = field(default_factory=lambda: int(os.getenv("TASK_TIMEOUT_SECONDS", "900")))
     state_dir: Path = field(default_factory=lambda: Path(os.getenv("SOFIA_STATE_DIR", "~/.local/state/sofia")).expanduser())

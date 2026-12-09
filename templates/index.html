@@ -146,7 +146,7 @@
       <p id="statusMessage"></p>
       <section id="taskView">
         <div class="card">
-          <p id="activationHelp">Mantén <kbd>ESPACIO</kbd> durante 3 segundos. Aparecerá el indicador; al completarse, SOFIA empezará a escuchar. También puedes escribir una tarea aquí.</p>
+          <p id="activationHelp">Mantén <kbd>ESPACIO</kbd> para escuchar. Un silencio envía automáticamente; volver a presionar ESPACIO finaliza la captura al instante. También puedes escribir una tarea aquí.</p>
           <textarea id="instruction" placeholder="Describe una tarea para realizar en Ubuntu..."></textarea>
           <div class="actions"><button class="primary" id="run">Ejecutar</button><button class="secondary" id="stop">Detener</button></div>
         </div>
@@ -161,6 +161,8 @@
           <input id="activationSeconds" type="number" min="0.5" max="10" step="0.5">
           <label for="retryLimit">Reintentos para corregir errores (0–10)</label>
           <input id="retryLimit" type="number" min="0" max="10" step="1">
+          <label for="silenceSeconds">Enviar automáticamente tras silencio (segundos)</label>
+          <input id="silenceSeconds" type="number" min="0.25" max="5" step="0.25">
           <div class="actions"><button class="primary" id="saveSettings">Guardar ajustes</button></div>
           <p id="settingsMessage" role="status"></p>
         </div>
@@ -172,7 +174,7 @@
     async function refreshStatus(){
       try{
         const data=await (await fetch('/api/status')).json();
-        const labels={listening:'Escuchando',processing:'Trabajando…',completed:'Listo',error:'Error',waiting_authorization:'Necesito permiso',waiting_user:'Requiere tu atención',inactive:'Inactivo'};
+        const labels={listening:'Escuchando',transcribing:'Transcribiendo',processing:'Analizando solicitud',executing:'Ejecutando',completed:'Listo',error:'Error',waiting_authorization:'Necesito permiso',waiting_user:'Requiere tu atención',inactive:'Inactivo'};
         status.textContent=data.status==='ready'?`Listo · mantén ESPACIO ${data.activation_seconds||3} s`:labels[data.status]||data.status||'Conectando…';
         document.getElementById('statusMessage').textContent=data.message||'';
         document.getElementById('activationHelp').innerHTML=`Mantén <kbd>ESPACIO</kbd> durante ${data.activation_seconds||3} segundos. Aparecerá el indicador; al completarse, SOFIA empezará a escuchar. También puedes escribir una tarea aquí.`;
@@ -228,6 +230,7 @@
       const settings=await (await fetch('/api/settings')).json();
       document.getElementById('activationSeconds').value=settings.activation_seconds;
       document.getElementById('retryLimit').value=settings.retry_limit;
+      document.getElementById('silenceSeconds').value=settings.silence_seconds;
       document.getElementById('settingsMessage').textContent='';
     }
     document.getElementById('saveSettings').onclick=async()=>{
@@ -235,6 +238,7 @@
       try{
         const response=await fetch('/api/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
           activation_seconds:Number(document.getElementById('activationSeconds').value),
+          silence_seconds:Number(document.getElementById('silenceSeconds').value),
           retry_limit:Number(document.getElementById('retryLimit').value)
         })});
         const data=await response.json();

@@ -45,3 +45,27 @@ def test_programmatic_deactivation_clears_active_state():
     assert activation.deactivate() is True
     assert activation._activated is False
     assert deactivated == [True]
+
+
+def test_second_space_press_uses_manual_finalize_callback():
+    finalized = []
+    activation = SpaceActivation(
+        1,
+        lambda: None,
+        on_manual_finalize=lambda: finalized.append(True),
+    )
+    activation._activated = True
+
+    activation._handle_space_press()
+
+    assert finalized == [True]
+    assert activation._activated is False
+
+
+def test_reset_allows_next_capture_after_silence():
+    activation = SpaceActivation(1, lambda: None)
+    activation._activated = True
+
+    activation.reset()
+
+    assert activation._activated is False

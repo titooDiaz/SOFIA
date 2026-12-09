@@ -56,6 +56,19 @@ def test_invalid_wait_duration_returns_recoverable_error():
     assert "espera inválida" in result["output"].lower()
 
 
+def test_inspect_environment_reports_real_directory(tmp_path):
+    (tmp_path / "existing.txt").write_text("contenido", encoding="utf-8")
+    permissions = PermissionManager(tmp_path)
+    permissions.set_mode("screen_capture", "always")
+    registry = ToolRegistry(permissions)
+
+    result = registry.execute("inspect_environment", {"path": str(tmp_path)})
+
+    assert result["ok"] is True
+    assert result["output"]["path_exists"] is True
+    assert "existing.txt" in result["output"]["entries"]
+
+
 def test_screenshot_captures_all_monitors_with_private_file_permissions(monkeypatch, tmp_path):
     calls = []
 

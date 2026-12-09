@@ -8,6 +8,7 @@ from typing import Any
 
 DEFAULTS: dict[str, Any] = {
     "activation_seconds": 3.0,
+    "silence_seconds": 1.0,
     "retry_limit": 5,
 }
 
@@ -46,6 +47,7 @@ class UserSettings:
     def _validated(values: dict[str, Any]) -> dict[str, Any]:
         try:
             activation_seconds = float(values["activation_seconds"])
+            silence_seconds = float(values["silence_seconds"])
             retry_value = values["retry_limit"]
             if isinstance(retry_value, bool) or float(retry_value) != int(retry_value):
                 raise ValueError
@@ -54,9 +56,12 @@ class UserSettings:
             raise ValueError("Duración de ESPACIO y límite de reintentos deben ser números válidos.") from exc
         if not 0.5 <= activation_seconds <= 10:
             raise ValueError("La duración de ESPACIO debe estar entre 0.5 y 10 segundos.")
+        if not 0.25 <= silence_seconds <= 5:
+            raise ValueError("El silencio debe estar entre 0.25 y 5 segundos.")
         if not 0 <= retry_limit <= 10:
             raise ValueError("El límite de reintentos debe estar entre 0 y 10.")
         return {
             "activation_seconds": activation_seconds,
+            "silence_seconds": silence_seconds,
             "retry_limit": retry_limit,
         }

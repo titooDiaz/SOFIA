@@ -42,3 +42,31 @@ def test_visual_verification_sends_image_and_parses_strict_result(monkeypatch, t
     assert result["goal_complete"] is True
     assert calls[0]["model"] == "test-vision-model"
     assert isinstance(calls[0]["contents"][1], types.Part)
+
+
+def test_plan_accepts_wrapped_json_and_normalizes_steps(monkeypatch):
+    calls = []
+
+    class FakeModels:
+        def generate_content(self, **kwargs):
+            calls.append(kwargs)
+            return SimpleNamespace(text="""```json
+{"plan":{"description":"Abrir Firefox","tool":"open_application","arguments":{"application":"firefox"}},"message":"","final":false}
+```""")
+
+    class FakeClient:
+        def __init__(self, api_key):
+            self.models = FakeModels()
+
+    monkeypatch.setattr(genai, "Client", FakeClient)
+    provider = GeminiProvider(api_key="test-key", model="missing-model")
+
+    result = provider.plan("Abre Firefox", {"previous_actions": []})
+
+    assert result["plan"] == [{
+        "description": "Abrir Firefox",
+        "tool": "open_application",
+        "arguments": {"application": "firefox"},
+        "id": None,
+    }]
+    assert calls[0]["model"] == "missing-model"

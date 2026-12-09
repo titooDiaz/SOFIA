@@ -39,6 +39,10 @@ def create_app() -> Flask:
         SETTINGS.max_steps,
         SETTINGS.task_timeout_seconds,
         retry_limit=user_settings.get()["retry_limit"],
+        on_progress=lambda message: runtime.update({
+            "status": "executing",
+            "message": message,
+        }),
     )
     app.extensions["sofia"] = {
         "runtime": runtime,
@@ -59,6 +63,7 @@ def create_app() -> Flask:
             **runtime,
             "gemini_configured": bool(SETTINGS.gemini_api_key),
             "activation_seconds": user_settings.get()["activation_seconds"],
+            "silence_seconds": user_settings.get()["silence_seconds"],
             "session_type": os.getenv("XDG_SESSION_TYPE", "unknown"),
             "desktop": os.getenv("XDG_CURRENT_DESKTOP", "unknown"),
         })
@@ -129,8 +134,9 @@ def create_app() -> Flask:
     @app.post("/api/tasks/stop")
     def stop_task():
         deactivate = app.extensions["sofia"].get("deactivate")
-        if not deactivate or not deactivate():
-            executor.stop()
+        if deactivate:
+            deactivate()
+        executor.stop()
         return jsonify({"status": "stopping"})
 
     @app.get("/api/memory")

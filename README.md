@@ -19,9 +19,11 @@ env/bin/python main.py
 Open `http://127.0.0.1:3000`.
 
 The **Ajustes** menu lets you set how long to hold Space to activate SOFIA,
-and the number of recovery attempts per failed action. SOFIA gives a short
-spoken result instead of narrating individual steps. Press Space again to
-cancel the current listening session or stop further task steps.
+the automatic silence interval, and the number of recovery attempts per failed
+action. While listening, a configured silence period sends the transcription
+automatically. Press Space again to finalize the current capture immediately;
+press it again later to begin a new capture. Pressing Stop cancels a running
+task. SOFIA gives a short spoken result instead of narrating individual steps.
 
 SOFIA verifies desktop actions using a combined capture of all monitors. The
 `screen_capture` permission must be authorized; the temporary capture is sent
